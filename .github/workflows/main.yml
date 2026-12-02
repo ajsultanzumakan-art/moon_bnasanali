@@ -15,39 +15,38 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Java 17
+      - name: Setup Java 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
+          cache: gradle
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Extract Moon BN
+      - name: Extract source
         run: |
           mkdir -p source
-          unzip -q moon_bn_pve.zip -d source
+          unzip -o moon_bn_pve.zip -d source
 
-      - name: Find Gradle project
+      - name: Locate project
         id: project
         run: |
-          BUILD_FILE=$(find source -type f \( \
+          BUILD=$(find source -type f \( \
             -name build.gradle -o \
             -name build.gradle.kts \
           \) | head -n 1)
 
-          if [ -z "$BUILD_FILE" ]; then
-            echo "Gradle build file not found in ZIP!"
-            find source -maxdepth 3 -type f
+          if [ -z "$BUILD" ]; then
+            echo "ERROR: Gradle project not found"
             exit 1
           fi
 
-          PROJECT_DIR=$(dirname "$BUILD_FILE")
-          echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+          echo "dir=$(dirname "$BUILD")" >> "$GITHUB_OUTPUT"
 
       - name: Build Moon BN
         run: |
@@ -63,12 +62,11 @@ jobs:
       - name: Upload JAR
         uses: actions/upload-artifact@v4
         with:
-          name: Moon-BN-JAR
-          path: |
-            source/**/build/libs/*.jar
+          name: Moon-BN
+          path: source/**/build/libs/*.jar
           if-no-files-found: error
 
-      - name: Create Release
+      - name: Publish Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:

@@ -34,7 +34,6 @@ jobs:
 
       - name: Locate project
         id: project
-        shell: bash
         run: |
           BUILD=$(find source -type f \( \
             -name build.gradle -o \
@@ -43,24 +42,50 @@ jobs:
 
           if [ -z "$BUILD" ]; then
             echo "Gradle project not found!"
-            find source -maxdepth 4 -type f
             exit 1
           fi
 
-          DIR=$(dirname "$BUILD")
-          echo "dir=$DIR" >> "$GITHUB_OUTPUT"
-          echo "Found project: $DIR"
+          echo "dir=$(dirname "$BUILD")" >> "$GITHUB_OUTPUT"
+
+      - name: Configure Maven mirror
+        run: |
+          cat > "$RUNNER_TEMP/maven-mirror.init.gradle" <<'EOF'
+          allprojects {
+              repositories {
+                  maven {
+                      name = "GoogleMavenCentralMirror"
+                      url = uri("https://maven-central.storage-download.googleapis.com/maven2/")
+                  }
+              }
+          }
+          EOF
 
       - name: Build Moon BN
+        env:
+          PROJECT_DIR: ${{ steps.project.outputs.dir }}
         run: |
-          DIR="${{ steps.project.outputs.dir }}"
-
-          if [ -f "$DIR/gradlew" ]; then
-            chmod +x "$DIR/gradlew"
-            "$DIR/gradlew" -p "$DIR" build --no-daemon
+          if [ -f "$PROJECT_DIR/gradlew" ]; then
+            chmod +x "$PROJECT_DIR/gradlew"
+            GRADLE="$PROJECT_DIR/gradlew"
           else
-            gradle -p "$DIR" build --no-daemon
+            GRADLE="gradle"
           fi
+
+          for attempt in 1 2 3; do
+            echo "Build attempt $attempt"
+
+            if "$GRADLE" \
+              -I "$RUNNER_TEMP/maven-mirror.init.gradle" \
+              -p "$PROJECT_DIR" build --no-daemon; then
+              exit 0
+            fi
+
+            echo "Build failed. Retrying..."
+            sleep $((attempt * 20))
+          done
+
+          echo "Build failed after 3 attempts"
+          exit 1
 
       - name: Upload JAR
         uses: actions/upload-artifact@v4
